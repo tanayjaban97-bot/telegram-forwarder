@@ -21,18 +21,11 @@ API_ID = int(os.environ.get("API_ID", 30611492))
 API_HASH = os.environ.get("API_HASH", "b3171b81902e76cbbcd7f1d7e8470b88")
 STRING_SESSION = os.environ.get("STRING_SESSION", "")
 
+# --- Mapping Configuration ---
 CHANNEL_MAPPING = {
-    "bigsmallmaster11": {
+    "officialteachernicole": {
         "destination": "SixClubWinningZone",
-        "affiliate_link": "https://www.o0zd1g.com/#/register?invitationCode=645536043193"
-    },
-    "crypto_dmfirstofficiall": {
-        "destination": "predictionmasterhindi",
-        "affiliate_link": "https://www.dmfirst13.com/#/register?invitationCode=52199550527"
-    },
-    "maanvip_bitcoin": {
-        "destination": "headagentrr",
-        "affiliate_link": "https://maanwin.ai/register?inviteCode=9HJ2BXN&from=web"
+        "affiliate_link": "https://bdg7.cc//#/register?invitationCode=6cEdS753645"
     }
 }
 
