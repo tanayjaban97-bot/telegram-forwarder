@@ -22,12 +22,27 @@ API_HASH = os.environ.get("API_HASH", "b3171b81902e76cbbcd7f1d7e8470b88")
 STRING_SESSION = os.environ.get("STRING_SESSION", "")
 
 # --- Mapping Configuration ---
+# Supports either numeric channel ID (int, e.g. -1003236778734) or lowercase username (str)
 CHANNEL_MAPPING = {
-    "officialteachernicole": {
-        "destination": "SixClubWinningZone",
-        "affiliate_link": "https://bdg7.cc//#/register?invitationCode=6cEdS753645"
+    -1003236778734: {
+        "destination": "godxwingo",
+        "affiliate_link": "https://www.raxi888.com/#/register?invitationCode=39146145800"
     }
 }
+
+def resolve_source_key(event, chat):
+    # 1. Check exact numeric chat_id match first
+    if event.chat_id in CHANNEL_MAPPING:
+        return event.chat_id
+
+    # 2. Check username match if configured as string
+    username = getattr(chat, 'username', None)
+    if username:
+        uname_lower = username.lower()
+        if uname_lower in CHANNEL_MAPPING:
+            return uname_lower
+
+    return None
 
 SOURCE_CHANNELS = list(CHANNEL_MAPPING.keys())
 
@@ -45,34 +60,28 @@ processed_albums = set()
 async def handler(event):
     try:
         chat = await event.get_chat()
-        chat_username = getattr(chat, 'username', '').lower() if getattr(chat, 'username', None) else ""
+        source_key = resolve_source_key(event, chat)
 
-        if not chat_username or chat_username not in CHANNEL_MAPPING:
-            for key in CHANNEL_MAPPING:
-                if key in str(event.chat_id) or (getattr(chat, 'username', '') and key == chat.username.lower()):
-                    chat_username = key
-                    break
-
-        if chat_username not in CHANNEL_MAPPING:
+        if source_key is None or source_key not in CHANNEL_MAPPING:
             return
 
-        config = CHANNEL_MAPPING[chat_username]
+        config = CHANNEL_MAPPING[source_key]
         dest_channel = config["destination"]
         affiliate_link = config["affiliate_link"]
 
         if event.file and event.file.name and event.file.name.lower().endswith('.apk'):
-            print(f"[SKIPPED] APK file detected from {chat_username}.")
+            print(f"[SKIPPED] APK file detected from {source_key}.")
             return
 
         if event.grouped_id:
             if event.grouped_id in processed_albums:
                 return
-            
+
             processed_albums.add(event.grouped_id)
             asyncio.get_event_loop().call_later(45, processed_albums.discard, event.grouped_id)
 
             await asyncio.sleep(1.5)
-            
+
             messages = await client.get_messages(event.chat_id, limit=10)
             group_msgs = [msg for msg in messages if msg.grouped_id == event.grouped_id]
 
@@ -90,7 +99,7 @@ async def handler(event):
             if media_files:
                 media_files.reverse()
                 await client.send_file(dest_channel, media_files, caption=album_caption)
-                print(f"[SUCCESS] Album forwarded from {chat_username} -> {dest_channel}")
+                print(f"[SUCCESS] Album forwarded from {source_key} -> {dest_channel}")
             return
 
         message_text = event.raw_text
@@ -101,7 +110,7 @@ async def handler(event):
         elif modified_text:
             await client.send_message(dest_channel, modified_text)
 
-        print(f"[SUCCESS] Message forwarded from {chat_username} -> {dest_channel}")
+        print(f"[SUCCESS] Message forwarded from {source_key} -> {dest_channel}")
 
     except Exception as e:
         print(f"[ERROR] {e}")
