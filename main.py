@@ -1,6 +1,8 @@
 import os
 import re
 import asyncio
+import tempfile
+import threading
 from flask import Flask
 from telethon import TelegramClient, events
 from telethon.sessions import StringSession
@@ -20,9 +22,9 @@ def run_flask():
 API_ID = int(os.environ.get("API_ID", 30611492))
 API_HASH = os.environ.get("API_HASH", "b3171b81902e76cbbcd7f1d7e8470b88")
 STRING_SESSION = os.environ.get("STRING_SESSION", "")
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 
-# --- Mapping Configuration ---
-# Supports either numeric channel ID (int, e.g. -1003236778734) or lowercase username (str)
+# --- Active Channel Mapping ---
 CHANNEL_MAPPING = {
     -1003236778734: {
         "destination": "godxwingo",
@@ -31,11 +33,9 @@ CHANNEL_MAPPING = {
 }
 
 def resolve_source_key(event, chat):
-    # 1. Check exact numeric chat_id match first
     if event.chat_id in CHANNEL_MAPPING:
         return event.chat_id
 
-    # 2. Check username match if configured as string
     username = getattr(chat, 'username', None)
     if username:
         uname_lower = username.lower()
@@ -46,7 +46,8 @@ def resolve_source_key(event, chat):
 
 SOURCE_CHANNELS = list(CHANNEL_MAPPING.keys())
 
-client = TelegramClient(StringSession(STRING_SESSION), API_ID, API_HASH)
+user_client = TelegramClient(StringSession(STRING_SESSION), API_ID, API_HASH)
+bot_client = TelegramClient("bot_session", API_ID, API_HASH)
 
 def replace_links_in_text(text, replacement_link):
     if not text:
@@ -54,9 +55,31 @@ def replace_links_in_text(text, replacement_link):
     url_pattern = re.compile(r'https?://[^\s]+|t\.me/[^\s]+|www\.[^\s]+', re.IGNORECASE)
     return url_pattern.sub(replacement_link, text)
 
+async def send_media_via_bot(dest_channel, media_or_list, caption=None):
+    try:
+        if isinstance(media_or_list, list):
+            await bot_client.send_file(dest_channel, media_or_list, caption=caption)
+        else:
+            await bot_client.send_file(dest_channel, media_or_list, caption=caption)
+    except Exception as direct_err:
+        print(f"[INFO] Direct media transfer fallback triggered: {direct_err}")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            if isinstance(media_or_list, list):
+                downloaded_paths = []
+                for idx, item in enumerate(media_or_list):
+                    path = await user_client.download_media(item, file=os.path.join(tmpdir, f"file_{idx}"))
+                    if path:
+                        downloaded_paths.append(path)
+                if downloaded_paths:
+                    await bot_client.send_file(dest_channel, downloaded_paths, caption=caption)
+            else:
+                path = await user_client.download_media(media_or_list, file=tmpdir)
+                if path:
+                    await bot_client.send_file(dest_channel, path, caption=caption)
+
 processed_albums = set()
 
-@client.on(events.NewMessage(chats=SOURCE_CHANNELS))
+@user_client.on(events.NewMessage(chats=SOURCE_CHANNELS))
 async def handler(event):
     try:
         chat = await event.get_chat()
@@ -82,7 +105,7 @@ async def handler(event):
 
             await asyncio.sleep(1.5)
 
-            messages = await client.get_messages(event.chat_id, limit=10)
+            messages = await user_client.get_messages(event.chat_id, limit=10)
             group_msgs = [msg for msg in messages if msg.grouped_id == event.grouped_id]
 
             media_files = []
@@ -98,29 +121,39 @@ async def handler(event):
 
             if media_files:
                 media_files.reverse()
-                await client.send_file(dest_channel, media_files, caption=album_caption)
-                print(f"[SUCCESS] Album forwarded from {source_key} -> {dest_channel}")
+                await send_media_via_bot(dest_channel, media_files, caption=album_caption)
+                print(f"[SUCCESS] Album forwarded via BOT from {source_key} -> {dest_channel}")
             return
 
         message_text = event.raw_text
         modified_text = replace_links_in_text(message_text, affiliate_link)
 
         if event.media:
-            await client.send_file(dest_channel, event.media, caption=modified_text)
+            await send_media_via_bot(dest_channel, event.media, caption=modified_text)
         elif modified_text:
-            await client.send_message(dest_channel, modified_text)
+            await bot_client.send_message(dest_channel, modified_text)
 
-        print(f"[SUCCESS] Message forwarded from {source_key} -> {dest_channel}")
+        print(f"[SUCCESS] Message forwarded via BOT from {source_key} -> {dest_channel}")
 
     except Exception as e:
         print(f"[ERROR] {e}")
 
+async def main():
+    if not BOT_TOKEN:
+        raise ValueError("BOT_TOKEN environment variable is missing!")
+
+    await user_client.start()
+    await bot_client.start(bot_token=BOT_TOKEN)
+    print("User client & Bot client are running and listening for messages...")
+
+    await asyncio.gather(
+        user_client.run_until_disconnected(),
+        bot_client.run_until_disconnected()
+    )
+
 if __name__ == "__main__":
-    import threading
-    flask_thread = threading.Thread(target=run_flask)
+    flask_thread = threading.Thread(target=run_flask, daemon=True)
     flask_thread.start()
 
-    print("Starting Telegram Client...")
-    client.start()
-    print("Bot is running and listening for messages...")
-    client.run_until_disconnected()
+    print("Starting Telegram Clients...")
+    asyncio.run(main())
