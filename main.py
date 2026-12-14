@@ -30,9 +30,9 @@ CHANNEL_MAPPING = {
         "destination": "godxwingo",
         "affiliate_link": "https://www.raxi888.com/#/register?invitationCode=39146145800"
     },
-    -1002914280915: {
+    -1004445044415: {
         "destination": "NumberShurshot",
-        "affiliate_link": "https://www.raxi888.com/#/register?invitationCode=39146145800"
+        "affiliate_link": "https://www.dmfirst8.com/#/register?invitationCode=52199550527"
     }
 }
 
@@ -60,26 +60,47 @@ def replace_links_in_text(text, replacement_link):
     return url_pattern.sub(replacement_link, text)
 
 async def send_media_via_bot(dest_channel, media_or_list, caption=None):
+    # 1. Try direct transfer first
     try:
-        if isinstance(media_or_list, list):
-            await bot_client.send_file(dest_channel, media_or_list, caption=caption)
-        else:
-            await bot_client.send_file(dest_channel, media_or_list, caption=caption)
+        await bot_client.send_file(dest_channel, media_or_list, caption=caption)
+        return True
     except Exception as direct_err:
         print(f"[INFO] Direct media transfer fallback triggered: {direct_err}")
+
+    # 2. Fallback: download via user_client and upload via bot_client
+    try:
         with tempfile.TemporaryDirectory() as tmpdir:
             if isinstance(media_or_list, list):
                 downloaded_paths = []
                 for idx, item in enumerate(media_or_list):
-                    path = await user_client.download_media(item, file=os.path.join(tmpdir, f"file_{idx}"))
-                    if path:
-                        downloaded_paths.append(path)
+                    try:
+                        path = await user_client.download_media(item, file=os.path.join(tmpdir, f"file_{idx}"))
+                        if path and os.path.exists(path) and os.path.getsize(path) > 0:
+                            downloaded_paths.append(path)
+                    except Exception as item_err:
+                        print(f"[WARNING] Skipped an album media item during download: {item_err}")
+
                 if downloaded_paths:
                     await bot_client.send_file(dest_channel, downloaded_paths, caption=caption)
+                    return True
             else:
                 path = await user_client.download_media(media_or_list, file=tmpdir)
-                if path:
+                if path and os.path.exists(path) and os.path.getsize(path) > 0:
                     await bot_client.send_file(dest_channel, path, caption=caption)
+                    return True
+    except Exception as fallback_err:
+        print(f"[WARNING] Fallback media upload failed: {fallback_err}")
+
+    # 3. Last resort: send text/caption if available so the post isn't completely lost
+    if caption:
+        try:
+            await bot_client.send_message(dest_channel, caption)
+            print(f"[INFO] Media skipped, but caption/text sent to {dest_channel}.")
+            return True
+        except Exception as text_err:
+            print(f"[ERROR] Failed sending fallback text to {dest_channel}: {text_err}")
+
+    return False
 
 processed_albums = set()
 
@@ -125,19 +146,25 @@ async def handler(event):
 
             if media_files:
                 media_files.reverse()
-                await send_media_via_bot(dest_channel, media_files, caption=album_caption)
-                print(f"[SUCCESS] Album forwarded via BOT from {source_key} -> {dest_channel}")
+                sent = await send_media_via_bot(dest_channel, media_files, caption=album_caption)
+                if sent:
+                    print(f"[SUCCESS] Album forwarded via BOT from {source_key} -> {dest_channel}")
+                else:
+                    print(f"[SKIPPED] Album could not be forwarded from {source_key} -> {dest_channel}")
             return
 
         message_text = event.raw_text
         modified_text = replace_links_in_text(message_text, affiliate_link)
 
         if event.media:
-            await send_media_via_bot(dest_channel, event.media, caption=modified_text)
+            sent = await send_media_via_bot(dest_channel, event.media, caption=modified_text)
+            if sent:
+                print(f"[SUCCESS] Media message forwarded via BOT from {source_key} -> {dest_channel}")
+            else:
+                print(f"[SKIPPED] Media message had no sendable content from {source_key}")
         elif modified_text:
             await bot_client.send_message(dest_channel, modified_text)
-
-        print(f"[SUCCESS] Message forwarded via BOT from {source_key} -> {dest_channel}")
+            print(f"[SUCCESS] Message forwarded via BOT from {source_key} -> {dest_channel}")
 
     except Exception as e:
         print(f"[ERROR] {e}")
