@@ -24,10 +24,14 @@ API_HASH = os.environ.get("API_HASH", "b3171b81902e76cbbcd7f1d7e8470b88")
 STRING_SESSION = os.environ.get("STRING_SESSION", "")
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 
-# --- Active Channel Mapping ---
+# --- Active Channel Mapping (Each source routes independently) ---
 CHANNEL_MAPPING = {
     -1003236778734: {
         "destination": "godxwingo",
+        "affiliate_link": "https://www.raxi888.com/#/register?invitationCode=39146145800"
+    },
+    -1002914280915: {
+        "destination": "NumberShurshot",
         "affiliate_link": "https://www.raxi888.com/#/register?invitationCode=39146145800"
     }
 }
