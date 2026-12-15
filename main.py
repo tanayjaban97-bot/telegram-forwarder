@@ -27,7 +27,7 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 
 REPLACEMENT_USERNAME = "@NextGen_Admin0"
 
-# --- Active Channel Mapping (Each source routes independently) ---
+# --- Active Channel Mapping ---
 CHANNEL_MAPPING = {
     -1003236778734: {
         "name": "Channel-1",
@@ -56,14 +56,25 @@ SOURCE_CHANNELS = list(CHANNEL_MAPPING.keys())
 user_client = TelegramClient(StringSession(STRING_SESSION), API_ID, API_HASH)
 bot_client = TelegramClient(StringSession(), API_ID, API_HASH)
 
-URL_REGEX = re.compile(r'(?:https?://|www\.|t\.me/)[^\s\]\)\}>"\']+', re.IGNORECASE)
+FULL_URL_REGEX = re.compile(r'(?:https?://|www\.|t\.me/)[^\s\]\)\}>"\']+', re.IGNORECASE)
+BARE_DOMAIN_REGEX = re.compile(
+    r'(?<![A-Za-z0-9@/\.\u2060])([A-Za-z0-9-]+)\.(win|com|net|org|in|vip|xyz|io|me|co|bet|club|top|site|online|app)(?![A-Za-z0-9-])',
+    re.IGNORECASE
+)
 USERNAME_REGEX = re.compile(r'(?<![A-Za-z0-9_])@[A-Za-z0-9_]{3,}')
+AFFILIATE_PLACEHOLDER = "__AFF_LINK_PLACEHOLDER__"
 
 def clean_text_content(text, replacement_link):
     if not text:
         return text
-    updated = URL_REGEX.sub(replacement_link, text)
+    # 1. Full URLs ko placeholder se replace karo
+    updated = FULL_URL_REGEX.sub(AFFILIATE_PLACEHOLDER, text)
+    # 2. Bare domains (jaise RAXI.WIN) ko plain text banao (Word Joiner \u2060 daal kar auto-link break)
+    updated = BARE_DOMAIN_REGEX.sub(lambda m: f"{m.group(1)}.\u2060{m.group(2)}", updated)
+    # 3. @usernames replace karo
     updated = USERNAME_REGEX.sub(REPLACEMENT_USERNAME, updated)
+    # 4. Affiliate link wapas restore karo
+    updated = updated.replace(AFFILIATE_PLACEHOLDER, replacement_link)
     return updated
 
 async def safe_bot_send_file(dest_channel, file_or_list, caption=None):
